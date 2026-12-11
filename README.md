@@ -48,14 +48,38 @@ Cada servicio publica un `.env.example` y los archivos `.env` se excluyen con `.
 
 - **Lenguaje y framework:** Python 3.12 + FastAPI.
 - **Responsabilidad que justifica el stack:** Reglas de proveedores, vigencia de ARL/EPS y órdenes de servicio.
-- **Librerías:** fastapi, uvicorn, motor, pydantic, python-dotenv.
-- **Base lógica:** MongoDB, base lógica propia del servicio; Mongoose para Node.js o Motor/Pydantic para Python.
+- **Librerías:** fastapi, uvicorn, motor.
+- **Base lógica:** MongoDB (`proveedores_db`), base lógica propia del servicio, con Motor.
 - **Arranque en Docker/Render:** `uvicorn main:app --host 0.0.0.0 --port $PORT`.
 
+## Cómo ejecutarlo
 
-## Implementación ejecutable actual
+Con Docker, desde esta carpeta:
 
-Este repositorio actualmente está implementado en **Node.js 20 + Express**, con MongoDB. Para levantarlo localmente, copia .env.example a .env si necesitas personalizar variables y ejecuta docker compose up -d --build. El servicio queda publicado en http://localhost:5003; verifica con /health y /proveedores.
+```
+docker compose up -d --build
+```
 
-La sección de arquitectura de arriba refleja el diseño previsto; el código y los archivos Docker incluidos son la referencia para ejecutar esta versión.
+El servicio queda en http://localhost:5003. Verifica con `/ping`, `/health` y `/proveedores`. FastAPI publica además su propia documentación en `/docs`.
 
+Sin Docker (necesita una MongoDB en `MONGODB_URI`):
+
+```
+pip install -r requirements.txt
+uvicorn main:app --port 3003
+```
+
+Pruebas (no necesitan MongoDB):
+
+```
+pip install -r requirements-dev.txt
+pytest
+```
+
+## Estado
+
+Esta es la versión base: `/ping`, `/health` y las operaciones simples de listar, consultar por identificador y crear sobre `/proveedores`. Las reglas de negocio y el resto de operaciones están definidos en [`openapi.yaml`](openapi.yaml) y se construyen sobre esta base.
+
+## Contrato OpenAPI
+
+Los endpoints de este servicio están definidos en [`openapi.yaml`](openapi.yaml). Cada operación indica en `x-estado` si ya está `implementado`, si es un `esqueleto` o si está `planificado`.

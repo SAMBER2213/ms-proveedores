@@ -1,0 +1,558 @@
+openapi: 3.0.3
+info:
+  title: 'ms-proveedores: Proveedores y Contratistas'
+  version: 0.1.0
+  description: 'Proveedores, documentos de seguridad social, ordenes de servicio y calificaciones. Base
+    logica: proveedores_db.
+
+
+    Estado de cada operacion (campo x-estado): implementado = ya existe en el codigo del repositorio;
+    esqueleto = existe una version basica (listar, ver por id, crear) que debe completarse con las reglas
+    de negocio; planificado = solo documentado, falta construirlo.'
+servers:
+- url: http://localhost:3003
+  description: Directo, en desarrollo
+- url: http://localhost:9080/ms-proveedores
+  description: Por Traefik, en desarrollo
+tags:
+- name: Salud
+  description: Convenciones /ping y /health
+- name: Proveedores
+  description: Datos del proveedor
+- name: Documentos
+  description: ARL y EPS
+- name: Calificaciones
+  description: Evaluacion del trabajo
+- name: Ordenes de servicio
+  description: Trabajos asignados
+paths:
+  /ping:
+    get:
+      summary: Comprobacion rapida de que el servicio responde
+      tags:
+      - Salud
+      operationId: ping
+      responses:
+        '200':
+          description: El servicio responde
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ping'
+      x-operacion: Convencion /ping
+      x-estado: implementado
+  /health:
+    get:
+      summary: Comprobacion profunda con la base de datos
+      tags:
+      - Salud
+      operationId: health
+      responses:
+        '200':
+          description: Servicio y base de datos en buen estado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salud'
+        '503':
+          description: La base de datos no responde
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salud'
+      x-operacion: Convencion /health
+      x-estado: implementado
+  /proveedores:
+    get:
+      summary: Listar proveedores
+      tags: &id001
+      - Proveedores
+      description: 'Rol autorizado: Administrador.'
+      operationId: listarProveedores
+      parameters:
+      - name: especialidad
+        in: query
+        required: false
+        schema: &id002
+          type: string
+      - name: activo
+        in: query
+        required: false
+        schema: &id004
+          type: boolean
+      - &id008
+        name: pagina
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - &id009
+        name: limite
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Lista de proveedores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Proveedor'
+        '503': &id003
+          description: Base de datos no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-operacion: Q-06 (RF-11)
+      x-estado: esqueleto
+    post:
+      summary: Registrar proveedor
+      tags: *id001
+      description: 'Rol autorizado: Administrador.'
+      operationId: registrarProveedor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nombre: *id002
+                especialidad: *id002
+                telefono: *id002
+                correo:
+                  type: string
+                  format: email
+              required:
+              - nombre
+              - especialidad
+      responses:
+        '201':
+          description: Proveedor creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proveedor'
+        '400': &id005
+          description: Datos invalidos o faltantes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503': *id003
+      x-operacion: A-10 (RF-11)
+      x-estado: esqueleto
+  /proveedores/{proveedor_id}:
+    get:
+      summary: Ficha de un proveedor
+      tags: *id001
+      description: 'Rol autorizado: Administrador.'
+      operationId: obtenerProveedor
+      parameters:
+      - name: proveedor_id
+        in: path
+        required: true
+        schema: *id002
+        description: Identificador
+      responses:
+        '200':
+          description: Proveedor con ordenes y calificaciones
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProveedorFicha'
+        '404': &id006
+          description: No encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-operacion: Q-07 (RF-11, RF-16)
+      x-estado: esqueleto
+    put:
+      summary: Editar o desactivar proveedor
+      tags: *id001
+      description: 'Rol autorizado: Administrador.'
+      operationId: editarProveedor
+      parameters:
+      - name: proveedor_id
+        in: path
+        required: true
+        schema: *id002
+        description: Identificador
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nombre: *id002
+                especialidad: *id002
+                telefono: *id002
+                correo: *id002
+                activo: *id004
+      responses:
+        '200':
+          description: Proveedor actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proveedor'
+        '400': *id005
+        '404': *id006
+      x-operacion: A-11 (RF-11)
+      x-estado: planificado
+  /proveedores/{proveedor_id}/documentos:
+    post:
+      summary: Cargar documento de seguridad social
+      tags:
+      - Documentos
+      description: 'Si ya existia uno del mismo tipo, el nuevo pasa a ser el vigente y el anterior queda
+        como historico.
+
+
+        Rol autorizado: Administrador.'
+      operationId: cargarDocumento
+      parameters:
+      - name: proveedor_id
+        in: path
+        required: true
+        schema: *id002
+        description: Identificador
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                tipo_documento:
+                  type: string
+                  enum:
+                  - ARL
+                  - EPS
+                archivo:
+                  type: string
+                  format: binary
+                fecha_vencimiento: &id007
+                  type: string
+                  format: date
+              required:
+              - tipo_documento
+              - archivo
+              - fecha_vencimiento
+      responses:
+        '201':
+          description: Documento cargado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Documento'
+        '400': *id005
+        '404': *id006
+      x-operacion: A-12 (RF-13)
+      x-estado: planificado
+  /proveedores/{proveedor_id}/documentos/vigencia:
+    get:
+      summary: Vigencia de documentos
+      tags:
+      - Documentos
+      description: 'Rol autorizado: Administrador.'
+      operationId: vigenciaDocumentos
+      parameters:
+      - name: proveedor_id
+        in: path
+        required: true
+        schema: *id002
+        description: Identificador
+      responses:
+        '200':
+          description: Documentos y si el proveedor esta apto
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  documentos:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Documento'
+                  apto_para_orden: *id004
+        '404': *id006
+      x-operacion: Q-08 (RF-13)
+      x-estado: planificado
+  /proveedores/{proveedor_id}/calificaciones:
+    post:
+      summary: Calificar proveedor
+      tags:
+      - Calificaciones
+      description: 'Recalcula calificacion_promedio.
+
+
+        Rol autorizado: Administrador.'
+      operationId: calificarProveedor
+      parameters:
+      - name: proveedor_id
+        in: path
+        required: true
+        schema: *id002
+        description: Identificador
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                orden_id: *id002
+                calidad_trabajo:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                cumplimiento_tiempos:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                respeto_presupuesto:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                comentario: *id002
+              required:
+              - calidad_trabajo
+              - cumplimiento_tiempos
+              - respeto_presupuesto
+      responses:
+        '201':
+          description: Calificacion registrada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  calificacion_id: *id002
+                  calificacion_promedio: &id010
+                    type: number
+        '400': *id005
+        '404': *id006
+      x-operacion: A-14 (RF-15)
+      x-estado: planificado
+  /ordenes-servicio:
+    get:
+      summary: Consultar ordenes de servicio
+      tags:
+      - Ordenes de servicio
+      description: 'Rol autorizado: Administrador.'
+      operationId: listarOrdenes
+      parameters:
+      - name: proveedor_id
+        in: query
+        required: false
+        schema: *id002
+      - name: incidencia_id
+        in: query
+        required: false
+        schema: *id002
+      - name: fecha_desde
+        in: query
+        required: false
+        schema: *id007
+      - name: fecha_hasta
+        in: query
+        required: false
+        schema: *id007
+      - *id008
+      - *id009
+      responses:
+        '200':
+          description: Lista de ordenes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrdenServicio'
+      x-operacion: Q-09 (RF-12, RF-16)
+      x-estado: planificado
+    post:
+      summary: Generar orden de servicio
+      tags:
+      - Ordenes de servicio
+      description: 'Paso 1 de la Saga de asignacion (ADR-0010). Se rechaza si faltan documentos vigentes.
+
+
+        Rol autorizado: Administrador.'
+      operationId: generarOrden
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                proveedor_id: *id002
+                incidencia_id: *id002
+                tareas:
+                  type: array
+                  items: *id002
+                fecha_programada: *id007
+              required:
+              - proveedor_id
+              - tareas
+      responses:
+        '201':
+          description: Orden creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdenServicio'
+        '400': *id005
+        '422':
+          description: El proveedor no tiene ARL y EPS vigentes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-operacion: A-13 (RF-12, RF-14)
+      x-estado: planificado
+  /ordenes-servicio/{orden_id}/cancelacion:
+    put:
+      summary: Cancelar orden de servicio (compensacion)
+      tags:
+      - Ordenes de servicio
+      description: 'Deshace la orden cuando falla la actualizacion de la incidencia. La llama api-bff.
+
+
+        Rol autorizado: api-bff (interno).'
+      operationId: cancelarOrden
+      parameters:
+      - name: orden_id
+        in: path
+        required: true
+        schema: *id002
+        description: Identificador
+      responses:
+        '200':
+          description: Orden cancelada. Si ya estaba cancelada devuelve el mismo resultado (idempotente)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrdenServicio'
+        '404': *id006
+      x-operacion: Compensacion de la Saga de asignacion (ADR-0010)
+      x-estado: planificado
+components:
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: *id002
+        campos:
+          type: array
+          items: *id002
+      required:
+      - error
+    Ping:
+      type: object
+      properties:
+        servicio: *id002
+        estado:
+          type: string
+          enum:
+          - ok
+    Salud:
+      type: object
+      properties:
+        servicio: *id002
+        estado:
+          type: string
+          enum:
+          - ok
+          - error
+        baseDeDatos: *id002
+        fecha:
+          type: string
+          format: date-time
+    Mensaje:
+      type: object
+      properties:
+        mensaje: *id002
+    Proveedor:
+      type: object
+      properties:
+        proveedor_id: *id002
+        nombre: *id002
+        especialidad: *id002
+        telefono: *id002
+        correo:
+          type: string
+          format: email
+        activo: *id004
+        calificacion_promedio: *id010
+    OrdenServicio:
+      type: object
+      properties:
+        orden_id: *id002
+        proveedor_id: *id002
+        incidencia_id: *id002
+        tareas:
+          type: array
+          items: *id002
+        fecha_emision: *id007
+        fecha_programada: *id007
+        estado:
+          type: string
+          enum:
+          - Vigente
+          - Cancelada
+    Documento:
+      type: object
+      properties:
+        documento_id: *id002
+        tipo_documento:
+          type: string
+          enum:
+          - ARL
+          - EPS
+        fecha_vencimiento: *id007
+        vigente: *id004
+    ProveedorFicha:
+      allOf:
+      - $ref: '#/components/schemas/Proveedor'
+      - type: object
+        properties:
+          ordenes_servicio:
+            type: array
+            items:
+              $ref: '#/components/schemas/OrdenServicio'
+          calificaciones:
+            type: array
+            items:
+              type: object
+              properties:
+                calidad_trabajo: &id011
+                  type: integer
+                cumplimiento_tiempos: *id011
+                respeto_presupuesto: *id011
+                comentario: *id002
+                fecha: *id007
+  securitySchemes:
+    claveInterna:
+      type: apiKey
+      in: header
+      name: x-clave-interna
+      description: 'Solo se exige si la variable CLAVE_INTERNA esta definida (ADR-0013). Los endpoints
+        son internos: solo los llama api-bff.'
+security:
+- claveInterna: []
+- {}
