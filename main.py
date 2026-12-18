@@ -142,3 +142,66 @@ async def crear(request: Request):
         return JSONResponse(cuerpo, status_code=201)
     except Exception:
         return JSONResponse({"error": "Error al guardar"}, status_code=500)
+
+
+@app.put(f"/{config['recurso']}/{{identificador}}")
+async def editar(identificador: str, request: Request):
+    if not app.state.listo:
+        return sin_base()
+    if not ObjectId.is_valid(identificador):
+        return JSONResponse({"error": "Identificador invalido"}, status_code=400)
+    try:
+        cuerpo = await request.json()
+    except Exception:
+        cuerpo = None
+    if not isinstance(cuerpo, dict):
+        cuerpo = {}
+    permitidos = ("nombre", "especialidad", "telefono", "correo", "activo")
+    cambios = {c: v for c, v in cuerpo.items() if c in permitidos}
+    if not cambios or any(v in (None, "") for v in cambios.values()):
+        return JSONResponse({"error": "Datos invalidos o faltantes"}, status_code=400)
+    try:
+        filtro = {"_id": ObjectId(identificador)}
+        await app.state.coleccion.update_one(filtro, {"$set": cambios})
+        documento = await app.state.coleccion.find_one(filtro)
+    except Exception:
+        return JSONResponse({"error": "Error al guardar"}, status_code=500)
+    if documento is None:
+        return JSONResponse({"error": "No encontrado"}, status_code=404)
+    return a_json(documento)
+
+
+@app.post(f"/{config['recurso']}/{{identificador}}/calificaciones", status_code=201)
+async def calificar(identificador: str, request: Request):
+    if not app.state.listo:
+        return sin_base()
+    if not ObjectId.is_valid(identificador):
+        return JSONResponse({"error": "Identificador invalido"}, status_code=400)
+    try:
+        cuerpo = await request.json()
+    except Exception:
+        cuerpo = None
+    if not isinstance(cuerpo, dict):
+        cuerpo = {}
+    criterios = ("calidad_trabajo", "cumplimiento_tiempos", "respeto_presupuesto")
+    invalidos = [c for c in criterios if type(cuerpo.get(c)) is not int or not 1 <= cuerpo[c] <= 5]
+    if invalidos:
+        return JSONResponse({"error": "Las notas deben ser enteros de 1 a 5", "campos": invalidos}, status_code=400)
+    calificacion = {c: cuerpo[c] for c in criterios}
+    for campo in ("orden_id", "comentario"):
+        if isinstance(cuerpo.get(campo), str):
+            calificacion[campo] = cuerpo[campo]
+    calificacion["calificacion_id"] = str(ObjectId())
+    calificacion["fecha"] = ahora()
+    try:
+        filtro = {"_id": ObjectId(identificador)}
+        await app.state.coleccion.update_one(filtro, {"$push": {"calificaciones": calificacion}})
+        documento = await app.state.coleccion.find_one(filtro)
+        if documento is None:
+            return JSONResponse({"error": "No encontrado"}, status_code=404)
+        notas = [n[c] for n in documento["calificaciones"] for c in criterios]
+        promedio = round(sum(notas) / len(notas), 2)
+        await app.state.coleccion.update_one(filtro, {"$set": {"calificacion_promedio": promedio}})
+    except Exception:
+        return JSONResponse({"error": "Error al guardar"}, status_code=500)
+    return {"calificacion_id": calificacion["calificacion_id"], "calificacion_promedio": promedio}
