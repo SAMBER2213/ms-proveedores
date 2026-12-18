@@ -245,7 +245,7 @@ async def cargar_documento(
     if tipo_documento not in ("ARL", "EPS"):
         invalidos.append("tipo_documento")
     try:
-        date.fromisoformat(fecha_vencimiento)
+        fecha_vencimiento = date.fromisoformat(fecha_vencimiento).isoformat()
     except ValueError:
         invalidos.append("fecha_vencimiento")
     contenido = await archivo.read() if archivo else b""
@@ -259,7 +259,7 @@ async def cargar_documento(
         "tipo_documento": tipo_documento,
         "fecha_vencimiento": fecha_vencimiento,
         "nombre_archivo": archivo.filename,
-        "vigente": True,
+        "vigente": fecha_vencimiento >= date.today().isoformat(),
     }
     try:
         filtro = {"_id": ObjectId(identificador)}
@@ -292,8 +292,11 @@ async def vigencia(identificador: str):
     if proveedor is None:
         return JSONResponse({"error": "No encontrado"}, status_code=404)
     hoy = date.today().isoformat()
-    documentos = proveedor.get("documentos", [])
-    al_dia = {d["tipo_documento"] for d in documentos if d["vigente"] and d["fecha_vencimiento"] >= hoy}
+    documentos = [
+        {**d, "vigente": d["vigente"] and d["fecha_vencimiento"] >= hoy}
+        for d in proveedor.get("documentos", [])
+    ]
+    al_dia = {d["tipo_documento"] for d in documentos if d["vigente"]}
     return {"documentos": documentos, "apto_para_orden": {"ARL", "EPS"} <= al_dia}
 
 def orden_a_json(orden):
