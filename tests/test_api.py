@@ -46,7 +46,7 @@ def test_crear_y_consultar(cliente):
     datos = {campo: "valor" for campo in main.config["camposRequeridos"]}
     creado = cliente.post(recurso, json=datos)
     assert creado.status_code == 201
-    identificador = creado.json()["_id"]
+    identificador = creado.json()["proveedor_id"]
     assert cliente.get(f"{recurso}/{identificador}").status_code == 200
 
 
