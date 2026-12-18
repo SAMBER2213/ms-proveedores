@@ -205,3 +205,75 @@ async def calificar(identificador: str, request: Request):
     except Exception:
         return JSONResponse({"error": "Error al guardar"}, status_code=500)
     return {"calificacion_id": calificacion["calificacion_id"], "calificacion_promedio": promedio}
+
+
+
+from datetime import date  # noqa: E402
+from fastapi import File, Form, UploadFile  # noqa: E402
+
+
+@app.post(f"/{config['recurso']}/{{identificador}}/documentos", status_code=201)
+async def cargar_documento(
+    identificador: str,
+    tipo_documento: str = Form(""),
+    fecha_vencimiento: str = Form(""),
+    archivo: UploadFile = File(None),
+):
+    if not app.state.listo:
+        return sin_base()
+    if not ObjectId.is_valid(identificador):
+        return JSONResponse({"error": "Identificador invalido"}, status_code=400)
+    invalidos = []
+    if tipo_documento not in ("ARL", "EPS"):
+        invalidos.append("tipo_documento")
+    try:
+        date.fromisoformat(fecha_vencimiento)
+    except ValueError:
+        invalidos.append("fecha_vencimiento")
+    contenido = await archivo.read() if archivo else b""
+    if not contenido or len(contenido) > 5 * 1024 * 1024:
+        invalidos.append("archivo")
+    if invalidos:
+        return JSONResponse({"error": "Datos invalidos o faltantes", "campos": invalidos}, status_code=400)
+    documento_id = ObjectId()
+    documento = {
+        "documento_id": str(documento_id),
+        "tipo_documento": tipo_documento,
+        "fecha_vencimiento": fecha_vencimiento,
+        "nombre_archivo": archivo.filename,
+        "vigente": True,
+    }
+    try:
+        filtro = {"_id": ObjectId(identificador)}
+        proveedor = await app.state.coleccion.find_one(filtro)
+        if proveedor is None:
+            return JSONResponse({"error": "No encontrado"}, status_code=404)
+        archivos = app.state.cliente[config["baseDeDatos"]]["archivos"]
+        await archivos.insert_one({"_id": documento_id, "contenido": contenido})
+        documentos = proveedor.get("documentos", [])
+        for anterior in documentos:
+            if anterior["tipo_documento"] == tipo_documento:
+                anterior["vigente"] = False
+        documentos.append(documento)
+        await app.state.coleccion.update_one(filtro, {"$set": {"documentos": documentos}})
+    except Exception:
+        return JSONResponse({"error": "Error al guardar"}, status_code=500)
+    return documento
+
+
+@app.get(f"/{config['recurso']}/{{identificador}}/documentos/vigencia")
+async def vigencia(identificador: str):
+    if not app.state.listo:
+        return sin_base()
+    if not ObjectId.is_valid(identificador):
+        return JSONResponse({"error": "Identificador invalido"}, status_code=400)
+    try:
+        proveedor = await app.state.coleccion.find_one({"_id": ObjectId(identificador)})
+    except Exception:
+        return JSONResponse({"error": "Error al consultar"}, status_code=500)
+    if proveedor is None:
+        return JSONResponse({"error": "No encontrado"}, status_code=404)
+    hoy = date.today().isoformat()
+    documentos = proveedor.get("documentos", [])
+    al_dia = {d["tipo_documento"] for d in documentos if d["vigente"] and d["fecha_vencimiento"] >= hoy}
+    return {"documentos": documentos, "apto_para_orden": {"ARL", "EPS"} <= al_dia}
